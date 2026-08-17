@@ -12,11 +12,16 @@ import argparse
 from datetime import datetime
 import json
 from pathlib import Path
+import sys
 import time
 
 import dill
 import numpy as np
 import torch
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
 
 from run_tiptop_h5_yam_debug import (
     YAM_MUJOCO_TO_CUROBO_Q_SIGNS,

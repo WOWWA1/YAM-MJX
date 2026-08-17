@@ -39,27 +39,35 @@ COLLISION_SPHERE_COUNTS = {
 }
 
 # MuJoCo Menagerie has link_6 and gripper collision primitives, but I2RT's URDF
-# currently references missing link_6 STL files. These spheres approximate that
+# currently references missing link_6 STL files. These spheres approximate the
 # fixed wrist/open-gripper envelope until we port the linear gripper as real URDF.
+#
+# The finger/pad centers below are expressed in MuJoCo link_6 coordinates after
+# forwarding the Menagerie model at the open capture width. Keeping them in the
+# real link_6 frame avoids the left/right fingertip skew caused by the old
+# diagonal hand-authored proxy.
 LINK_6_PROXY_SPHERES = [
     {"center": [0.0, 0.0, 0.030], "radius": 0.031},
     {"center": [0.0, 0.039, 0.052], "radius": 0.020},
-    {"center": [0.0, -0.039, 0.052], "radius": 0.020},
-    {"center": [0.0, 0.0, 0.082], "radius": 0.025},
-    {"center": [0.037, 0.039, 0.098], "radius": 0.014},
-    {"center": [0.037, 0.039, 0.122], "radius": 0.012},
-    {"center": [-0.037, -0.039, 0.098], "radius": 0.014},
-    {"center": [-0.037, -0.039, 0.122], "radius": 0.012},
+    {"center": [0.050, 0.000, 0.0725], "radius": 0.021},
+    {"center": [-0.050, 0.000, 0.0725], "radius": 0.021},
 ]
 
+# cuRobo's EE frame for TiPToP. This is not the MuJoCo ``grasp_site`` frame:
+# it is a physical pad frame measured from the open YAM gripper.
+#
+# Origin: midpoint of the inner fingertip pad boxes in link_6 coordinates.
+# +Z: link_6 -> pad midpoint approach direction, so TiPToP's approach offset
+#     moves away from the cube along the real gripper approach direction.
+# +Y/+X: chosen to keep +Y aligned with TiPToP/Robotiq's gripper opening axis.
 GRASP_FRAME_FROM_LINK_6 = [
     0.0,
+    -0.044,
+    0.1065,
     0.0,
-    0.1347,
-    math.sqrt(0.5),
     0.0,
-    0.0,
-    -math.sqrt(0.5),
+    -0.194643084110187,
+    0.9808741355587244,
 ]
 
 

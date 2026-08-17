@@ -16,7 +16,7 @@ import sys
 
 
 TIPTOP_PACKAGE_DIR = os.environ.get("TIPTOP_PACKAGE_DIR")
-YAM_MUJOCO_TO_CUROBO_Q_SIGNS = (1.0, 1.0, 1.0, 1.0, 1.0, -1.0)
+YAM_MUJOCO_TO_CUROBO_Q_SIGNS = (1.0, 1.0, 1.0, 1.0, 1.0, 1.0)
 YAM_HOME_QPOS = (
     -0.0368123903,
     0.8585107195,
@@ -497,11 +497,9 @@ def _make_tool_from_ee(
         device=device,
         dtype=dtype,
     )
-    yam_robotiq_pinch_pad[:3, 3] = torch.tensor(
-        [0.00370353, 0.02354240, -0.11295721],
-        device=device,
-        dtype=dtype,
-    )
+    # With the physical pad-centered cuRobo EE frame, the TiPToP tool and YAM
+    # EE origins coincide; this mode is the explicit version of "current".
+    yam_robotiq_pinch_pad[:3, 3] = torch.zeros(3, device=device, dtype=dtype)
 
     if mode == "current":
         return with_offset(current)

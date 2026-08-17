@@ -19,9 +19,10 @@ The main scripts are:
 
 - `mujoco_playground/scripts/view_yam.py`: opens the raw YAM model.
 - `mujoco_playground/scripts/save_tiptop_h5_from_yam.py`: renders RGB-D from the YAM + cube scene and writes the H5 observation TiPToP expects.
-- `mujoco_playground/scripts/run_tiptop_h5_yam_debug.py`: simulator-only wrapper around TiPToP H5 planning with YAM-specific debug flags.
+- `mujoco_playground/scripts/run_tiptop_h5_yam_ssik.py`: simulator-only TiPToP H5 runner for YAM with ssik-backed IK and cuRobo joint-space motion planning.
+- `mujoco_playground/scripts/run_tiptop_h5_yam_debug.py`: lower-level legacy debug runner used by the ssik entrypoint.
 - `mujoco_playground/scripts/replay_tiptop_plan_yam.py`: replays a saved `tiptop_plan.json` in MuJoCo.
-- `mujoco_playground/scripts/diagnose_yam_tool_frame.py`: compares MuJoCo YAM frames against cuRobo/cuTAMP frames.
+- `mujoco_playground/scripts/experimental_yam/`: older diagnostics and one-off calibration scripts kept out of the main workflow.
 
 The same YAM + cube setup is also registered as a MuJoCo Playground environment:
 
@@ -286,7 +287,7 @@ cd ~/yam-mujocoplayground
 
 PYTHONPATH=~/yam-tamp/tiptop/tiptop/.pixi/envs/default/lib/python3.12/site-packages/rerun_sdk:~/yam-tamp/tiptop/tiptop/cutamp:~/yam-tamp/tiptop/tiptop/curobo/src:~/yam-tamp/tiptop/tiptop/.pixi/envs/default/lib/python3.12/site-packages:~/yam-tamp/tiptop/tiptop/tiptop \
 LD_LIBRARY_PATH=~/yam-tamp/tiptop/tiptop/.pixi/envs/default/lib \
-./mujoco_playground/.venv/bin/python mujoco_playground/scripts/diagnose_yam_tool_frame.py
+./mujoco_playground/.venv/bin/python mujoco_playground/scripts/experimental_yam/diagnose_yam_tool_frame.py
 ```
 
 ## Current Debugging Status

@@ -20,6 +20,10 @@ from typing import Any
 import mujoco
 import numpy as np
 
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
 from save_tiptop_h5_from_yam import _make_scene_xml, _parse_vec
 from yam_assets import YAM_DIR, require_yam_file
 
@@ -27,7 +31,7 @@ from yam_assets import YAM_DIR, require_yam_file
 DEFAULT_CAMERA_POS = np.array([0.65, -0.30, 0.42], dtype=np.float64)
 DEFAULT_CAMERA_TARGET = np.array([0.45, 0.0, 0.025], dtype=np.float64)
 DEFAULT_CUBE_POS = np.array([0.45, 0.0, 0.025], dtype=np.float64)
-YAM_CUROBO_TO_MUJOCO_Q_SIGNS = np.array([1.0, 1.0, 1.0, 1.0, 1.0, -1.0], dtype=np.float64)
+YAM_CUROBO_TO_MUJOCO_Q_SIGNS = np.ones(6, dtype=np.float64)
 YAM_TILTED_GRASP_FRAME_ROT = np.array(
     [
         [-0.535512, -0.034585, 0.843819],

@@ -15,7 +15,11 @@ import tempfile
 
 import numpy as np
 
-_MUJOCO_VENV_SITE = Path(__file__).resolve().parents[1] / ".venv" / "lib" / "python3.12" / "site-packages"
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+_MUJOCO_VENV_SITE = Path(__file__).resolve().parents[2] / ".venv" / "lib" / "python3.12" / "site-packages"
 if _MUJOCO_VENV_SITE.exists():
     sys.path.append(str(_MUJOCO_VENV_SITE))
 

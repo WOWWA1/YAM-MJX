@@ -23,7 +23,7 @@ from save_tiptop_h5_from_yam import YAM_DIR, _make_scene_xml, _parse_vec
 DEFAULT_CAMERA_POS = np.array([0.65, -0.30, 0.42], dtype=np.float64)
 DEFAULT_CAMERA_TARGET = np.array([0.45, 0.0, 0.025], dtype=np.float64)
 DEFAULT_CUBE_POS = np.array([0.45, 0.0, 0.025], dtype=np.float64)
-YAM_CUROBO_TO_MUJOCO_Q_SIGNS = np.array([1.0, 1.0, 1.0, 1.0, 1.0, -1.0], dtype=np.float64)
+YAM_CUROBO_TO_MUJOCO_Q_SIGNS = np.ones(6, dtype=np.float64)
 MARKER_COLORS = (
     np.array([0.05, 1.0, 0.15, 1.0], dtype=np.float32),
     np.array([0.0, 0.85, 1.0, 1.0], dtype=np.float32),
@@ -136,6 +136,53 @@ def _load_model(camera_pos: np.ndarray, camera_target: np.ndarray, cube_pos: np.
         return mujoco.MjModel.from_xml_path(str(tmp_xml))
     finally:
         tmp_xml.unlink(missing_ok=True)
+
+
+def _set_geom_contact_params(
+    model: mujoco.MjModel,
+    geom_id: int,
+    slide_friction: float,
+    torsional_friction: float,
+    rolling_friction: float,
+) -> None:
+    model.geom_friction[geom_id] = np.array([slide_friction, torsional_friction, rolling_friction], dtype=np.float64)
+    model.geom_condim[geom_id] = 6
+    model.geom_priority[geom_id] = max(int(model.geom_priority[geom_id]), 1)
+    model.geom_solref[geom_id] = np.array([0.004, 1.0], dtype=np.float64)
+    model.geom_solimp[geom_id] = np.array([0.95, 0.99, 0.001, 0.5, 2.0], dtype=np.float64)
+
+
+def _configure_pickup_physics(
+    model: mujoco.MjModel,
+    finger_friction: float,
+    cube_friction: float,
+    timestep: float,
+) -> None:
+    """Tune contact parameters for a small cube pinch-grasp replay.
+
+    This does not change the planned motion. It only makes the replay scene less
+    slippery so MuJoCo has a fair chance to carry the cube using contact forces.
+    """
+    model.opt.timestep = min(float(model.opt.timestep), timestep)
+
+    cube_geom = model.geom("tiptop_cube_geom").id
+    _set_geom_contact_params(
+        model,
+        cube_geom,
+        slide_friction=cube_friction,
+        torsional_friction=0.08,
+        rolling_friction=0.01,
+    )
+
+    for body_name in ("lf_down", "rf_down"):
+        for geom_id in _geom_ids_for_body(model, body_name):
+            _set_geom_contact_params(
+                model,
+                geom_id,
+                slide_friction=finger_friction,
+                torsional_friction=0.12,
+                rolling_friction=0.02,
+            )
 
 
 def _set_cube_pose(model: mujoco.MjModel, data: mujoco.MjData, cube_pos: np.ndarray) -> None:
@@ -325,6 +372,8 @@ def _play_plan(
     convert_curobo_to_mujoco_q: bool,
     attach_on_close: bool,
     attach_site: str,
+    post_close_reverse_waypoints: int,
+    stop_after_first_gripper: bool,
 ) -> None:
     q_init = _curobo_q_to_mujoco(plan.get("q_init"), convert_curobo_to_mujoco_q)
     if q_init.shape != (6,):
@@ -334,6 +383,9 @@ def _play_plan(
     viewer.sync()
     time.sleep(0.4 / max(speed, 1e-6))
 
+    last_trajectory_positions: list[Any] = []
+    last_trajectory_dt = 0.04
+
     for step in plan.get("steps", []):
         if not viewer.is_running():
             return
@@ -342,6 +394,8 @@ def _play_plan(
         if step_type == "trajectory":
             dt = float(step.get("dt", 0.04))
             positions = step.get("positions", [])
+            last_trajectory_dt = dt
+            last_trajectory_positions = list(positions)
             print(f"Playing trajectory: {step.get('label', '<unnamed>')} ({len(positions)} waypoints)")
             for q in positions:
                 _set_arm(
@@ -361,6 +415,22 @@ def _play_plan(
                 offset = _cube_position(model, data) - _site_position(model, data, attach_site)
                 _set_attached_cube_pose(model, data, attach_site, offset)
             _sync_for(viewer, model, data, 0.8, speed, teleport=False)
+            if action == "close" and post_close_reverse_waypoints > 0 and last_trajectory_positions:
+                reverse_positions = list(reversed(last_trajectory_positions[:-1][-post_close_reverse_waypoints:]))
+                print(f"Playing post-close reverse retreat ({len(reverse_positions)} waypoints)")
+                for q in reverse_positions:
+                    _set_arm(
+                        model,
+                        data,
+                        _curobo_q_to_mujoco(q, convert_curobo_to_mujoco_q),
+                        teleport=teleport,
+                    )
+                    if attach_on_close:
+                        _set_attached_cube_pose(model, data, attach_site, offset)
+                    if not _sync_for(viewer, model, data, last_trajectory_dt, speed, teleport):
+                        return
+            if stop_after_first_gripper:
+                return
         else:
             print(f"Skipping unknown plan step type: {step_type!r}")
 
@@ -483,9 +553,12 @@ def _render_for(
 ) -> None:
     duration = max(duration / max(speed, 1e-6), 0.0)
     frame_count = max(1, int(round(duration * fps)))
+    sim_dt = max(float(model.opt.timestep), 1e-9)
+    sim_steps_per_frame = max(1, int(round((duration / frame_count) / sim_dt)))
     for _ in range(frame_count):
         if not teleport:
-            mujoco.mj_step(model, data)
+            for _ in range(sim_steps_per_frame):
+                mujoco.mj_step(model, data)
         frames.append(
             _capture_frame(
                 renderer,
@@ -549,6 +622,8 @@ def _render_plan_video(
     marker_tool_frame_local_offset: tuple[float, float, float],
     marker_tool_frame_site: str,
     marker_radius: float,
+    post_close_reverse_waypoints: int,
+    stop_after_first_gripper: bool,
 ) -> Path:
     q_init = _curobo_q_to_mujoco(plan.get("q_init"), convert_curobo_to_mujoco_q)
     if q_init.shape != (6,):
@@ -578,11 +653,15 @@ def _render_plan_video(
         )
 
         attached_offset: np.ndarray | None = None
+        last_trajectory_positions: list[Any] = []
+        last_trajectory_dt = 0.04
         for step in plan.get("steps", []):
             step_type = step.get("type")
             if step_type == "trajectory":
                 dt = float(step.get("dt", 0.04))
                 positions = step.get("positions", [])
+                last_trajectory_dt = dt
+                last_trajectory_positions = list(positions)
                 print(f"Rendering trajectory: {step.get('label', '<unnamed>')} ({len(positions)} waypoints)")
                 for q in positions:
                     _set_arm(
@@ -637,6 +716,38 @@ def _render_plan_video(
                     marker_tool_frame_site=marker_tool_frame_site,
                     marker_radius=marker_radius,
                 )
+                if action == "close" and post_close_reverse_waypoints > 0 and last_trajectory_positions:
+                    reverse_positions = list(reversed(last_trajectory_positions[:-1][-post_close_reverse_waypoints:]))
+                    print(f"Rendering post-close reverse retreat ({len(reverse_positions)} waypoints)")
+                    for q in reverse_positions:
+                        _set_arm(
+                            model,
+                            data,
+                            _curobo_q_to_mujoco(q, convert_curobo_to_mujoco_q),
+                            teleport=teleport,
+                        )
+                        if attached_offset is not None:
+                            _set_attached_cube_pose(model, data, attach_site, attached_offset)
+                        _render_for(
+                            frames,
+                            renderer,
+                            model,
+                            data,
+                            last_trajectory_dt,
+                            speed,
+                            fps,
+                            teleport=teleport,
+                            marker_sites=marker_sites,
+                            marker_bodies=marker_bodies,
+                            marker_fingertip_geoms=marker_fingertip_geoms,
+                            marker_finger_midpoint_bodies=marker_finger_midpoint_bodies,
+                            marker_tool_frame_mode=marker_tool_frame_mode,
+                            marker_tool_frame_local_offset=marker_tool_frame_local_offset,
+                            marker_tool_frame_site=marker_tool_frame_site,
+                            marker_radius=marker_radius,
+                        )
+                if stop_after_first_gripper:
+                    break
             else:
                 print(f"Skipping unknown plan step type: {step_type!r}")
 
@@ -662,6 +773,25 @@ def main() -> None:
     parser.add_argument("--fps", type=float, default=30.0)
     parser.add_argument("--attach-on-close", action="store_true")
     parser.add_argument("--attach-site", default="grasp_site")
+    parser.add_argument(
+        "--pickup-physics",
+        action="store_true",
+        help="Tune cube/fingertip contacts for a servo-based physical pickup replay.",
+    )
+    parser.add_argument("--finger-friction", type=float, default=3.0)
+    parser.add_argument("--cube-friction", type=float, default=2.0)
+    parser.add_argument("--physics-timestep", type=float, default=0.002)
+    parser.add_argument(
+        "--post-close-reverse-waypoints",
+        type=int,
+        default=0,
+        help="After gripper close, replay this many final approach waypoints in reverse as a retreat/lift.",
+    )
+    parser.add_argument(
+        "--stop-after-first-gripper",
+        action="store_true",
+        help="Stop replay after the first gripper action and optional post-close retreat.",
+    )
     parser.add_argument(
         "--marker-sites",
         type=_parse_names,
@@ -732,6 +862,13 @@ def main() -> None:
         cube_pos=args.cube_pos,
         fovy=args.fovy,
     )
+    if args.pickup_physics:
+        _configure_pickup_physics(
+            model,
+            finger_friction=args.finger_friction,
+            cube_friction=args.cube_friction,
+            timestep=args.physics_timestep,
+        )
     data = mujoco.MjData(model)
 
     print(f"Loaded plan: {plan_path}")
@@ -800,6 +937,8 @@ def main() -> None:
             marker_tool_frame_local_offset=args.marker_tool_frame_local_offset,
             marker_tool_frame_site=args.marker_tool_frame_site,
             marker_radius=args.marker_radius,
+            post_close_reverse_waypoints=args.post_close_reverse_waypoints,
+            stop_after_first_gripper=args.stop_after_first_gripper,
         )
         print(f"Wrote replay video: {video_path}")
         return
@@ -833,6 +972,8 @@ def main() -> None:
                     convert_curobo_to_mujoco_q=not args.no_curobo_to_mujoco_q_conversion,
                     attach_on_close=args.attach_on_close,
                     attach_site=args.attach_site,
+                    post_close_reverse_waypoints=args.post_close_reverse_waypoints,
+                    stop_after_first_gripper=args.stop_after_first_gripper,
                 )
             viewer.sync()
             time.sleep(0.02)
